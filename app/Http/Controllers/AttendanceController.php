@@ -126,7 +126,7 @@ class AttendanceController extends Controller
         return redirect('/attendance');
     }
 
-    // 月次勤怠一覧画面
+    // 月次勤怠一覧画面（一般ユーザー）
     public function list(Request $request): View
     {
         $dateParam = $request->query('date', Carbon::now()->format('Y-m'));
@@ -160,10 +160,17 @@ class AttendanceController extends Controller
         ));
     }
 
-    // 勤怠詳細画面
+    // 勤怠詳細画面（共通URL /attendance/{id} での管理者・一般ユーザー分岐）
     public function detail(int $id): View
     {
         $user = Auth::user();
+
+        // 管理者の場合は管理者用詳細画面へ分岐
+        if ((int) $user->admin_status === 1) {
+            return app(AdminAttendanceController::class)->detail($id);
+        }
+
+        // 一般ユーザーの場合
         $attendance = AttendanceRecord::where('user_id', $user->id)
             ->findOrFail($id);
 

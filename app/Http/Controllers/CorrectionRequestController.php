@@ -13,9 +13,15 @@ use Illuminate\View\View;
 
 class CorrectionRequestController extends Controller
 {
-    // 修正申請の登録処理
+    // 修正申請処理（共通URL POST /attendance/{id} での管理者・一般ユーザー分岐）
     public function store(AttendanceCorrectionRequest $request, int $id): RedirectResponse
     {
+        // 管理者の場合は直接更新処理へ分岐
+        if ((int) Auth::user()->admin_status === 1) {
+            return app(AdminAttendanceController::class)->update($request, $id);
+        }
+
+        // 一般ユーザーの場合は修正申請を登録
         $attendance = AttendanceRecord::where('user_id', Auth::id())->findOrFail($id);
 
         DB::transaction(function () use ($request, $attendance): void {
@@ -77,4 +83,3 @@ class CorrectionRequestController extends Controller
         return view('user.user-application-list', compact('formattedApplications', 'user'));
     }
 }
-
