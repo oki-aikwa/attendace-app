@@ -17,7 +17,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
     Route::post('/attendance', [AttendanceController::class, 'store'])->name('attendance.store');
 
-    // 月次勤怠一覧（必ず /attendance/{id} より上に定義）
+    // 月次勤怠一覧（一般ユーザー）
     Route::get('/attendance/list', [AttendanceController::class, 'list'])->name('attendance.list');
 
     // 勤怠詳細画面（一般ユーザー・管理者共通URL）
@@ -26,11 +26,22 @@ Route::middleware(['auth'])->group(function () {
     // 修正申請・直接更新処理（一般ユーザー・管理者共通URL）
     Route::post('/attendance/{id}', [CorrectionRequestController::class, 'store'])->name('attendance.update');
 
-    // 申請一覧画面
+    // 申請一覧画面（一般ユーザー・管理者共通URL）
     Route::get('/stamp_correction_request/list', [CorrectionRequestController::class, 'list'])->name('application.list');
 });
 
 // 管理者保護ルート
 Route::middleware(['auth', 'admin'])->group(function () {
+    // 管理者日次勤怠一覧
     Route::get('/admin/attendance/list', [AdminAttendanceController::class, 'list'])->name('admin.attendance.list');
+
+    // スタッフ一覧
+    Route::get('/admin/staff/list', [AdminAttendanceController::class, 'staffList'])->name('admin.staff.list');
+
+    // スタッフ別月次勤怠一覧
+    Route::get('/admin/attendance/staff/{id}', [AdminAttendanceController::class, 'staffAttendanceList'])->name('admin.staff.attendance');
+
+    // 修正申請承認画面・承認処理
+    Route::get('/stamp_correction_request/approve/{id}', [CorrectionRequestController::class, 'approveForm'])->name('admin.approve.form');
+    Route::post('/stamp_correction_request/approve/{id}', [CorrectionRequestController::class, 'approve'])->name('admin.approve');
 });

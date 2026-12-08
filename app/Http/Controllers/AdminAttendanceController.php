@@ -23,10 +23,7 @@ class AdminAttendanceController extends Controller
         $previousDay = $date->copy()->subDay()->format('Y-m-d');
         $nextDay = $date->copy()->addDay()->format('Y-m-d');
 
-        // 一般ユーザー一覧（admin_status = 0）
         $users = User::where('admin_status', 0)->get();
-
-        // 対象日の全ユーザーの勤怠データを取得
         $attendanceRecords = AttendanceRecord::whereDate('date', $date->format('Y-m-d'))->get();
 
         return view('admin.admin-attendance-list', compact(
@@ -39,14 +36,12 @@ class AdminAttendanceController extends Controller
     }
 
     // 管理者勤怠詳細画面（AttendanceController@detail から権限分岐で呼び出し）
-    // 管理者勤怠詳細画面（AttendanceController@detail から権限分岐で呼び出し）
     public function detail(int $id): View
     {
         $record = AttendanceRecord::with('user')->findOrFail($id);
         $user = $record->user;
         $targetDate = Carbon::parse($record->date);
 
-        // リレーション名に依存せず BreakTime モデルから直接取得
         $breakTimes = BreakTime::where('attendance_record_id', $record->id)->get();
         $breaks = $breakTimes->map(function (BreakTime $break): array {
             return [
@@ -68,14 +63,12 @@ class AdminAttendanceController extends Controller
         return view('admin.admin-detail', compact('user', 'attendanceRecord'));
     }
 
-
-    // 管理者による勤怠・休憩の直接更新処理（CorrectionRequestController@store から権限分岐で呼び出し）
+    // 管理者による勤怠・休憩の直接更新処理
     public function update(AttendanceCorrectionRequest $request, int $id): RedirectResponse
     {
         $record = AttendanceRecord::findOrFail($id);
 
         DB::transaction(function () use ($request, $record): void {
-            // 1. 既存の休憩レコードを一度削除し、入力された休憩データで再登録
             BreakTime::where('attendance_record_id', $record->id)->delete();
 
             $breakIns = $request->input('new_break_in', []);
@@ -97,13 +90,11 @@ class AdminAttendanceController extends Controller
                 }
             }
 
-            // 2. 出退勤時間から合計休憩時間・合計勤務時間を再計算
             $clockIn = Carbon::createFromFormat('H:i', $request->new_clock_in);
             $clockOut = Carbon::createFromFormat('H:i', $request->new_clock_out);
             $grossSeconds = $clockIn->diffInSeconds($clockOut);
             $workSeconds = max(0, $grossSeconds - $totalBreakSeconds);
 
-            // 3. 勤怠レコードを直接更新
             $record->update([
                 'clock_in' => $request->new_clock_in,
                 'clock_out' => $request->new_clock_out,
@@ -114,5 +105,52 @@ class AdminAttendanceController extends Controller
         });
 
         return redirect('/attendance/' . $record->id);
+    }
+
+    // ▼ ここからマイルストーン8追加分（スタッフ一覧・スタッフ別月次勤怠） ▼
+
+    // スタッフ一覧画面（GET /admin/staff/list）
+    public function staffList(): View
+    {
+        $users = User::where('admin_status', 0)->get();
+
+        return view('admin.staff-list', compact('users'));
+    }
+
+    // スタッフ別月次勤怠一覧画面（GET /admin/attendance/staff/{id}）
+    public function staffAttendanceList(Request $request, int $id): View
+    {
+        $user = User::where('admin_status', 0)->findOrFail($id);
+
+        $dateParam = $request->query('date', Carbon::now()->format('Y-m'));
+        $date = Carbon::parse($dateParam . '-01');
+
+        $previousMonth = $date->copy()->subMonth()->format('Y-m');
+        $nextMonth = $date->copy()->addMonth()->format('Y-m');
+
+        $records = AttendanceRecord::where('user_id', $user->id)
+            ->whereYear('date', $date->year)
+            ->whereMonth('date', $date->month)
+            ->orderBy('date', 'asc')
+            ->get();
+
+        $formattedAttendanceRecords = $records->map(function (AttendanceRecord $record): array {
+            return [
+                'id' => $record->id,
+                'date' => Carbon::parse($record->date)->isoFormat('MM/DD(ddd)'),
+                'clock_in' => $record->clock_in ? Carbon::parse($record->clock_in)->format('H:i') : '',
+                'clock_out' => $record->clock_out ? Carbon::parse($record->clock_out)->format('H:i') : '',
+                'total_break_time' => $record->total_break_time ? Carbon::parse($record->total_break_time)->format('H:i') : '',
+                'total_time' => $record->total_time ? Carbon::parse($record->total_time)->format('H:i') : '',
+            ];
+        })->all();
+
+        return view('admin.staff-attendance-list', compact(
+            'user',
+            'date',
+            'previousMonth',
+            'nextMonth',
+            'formattedAttendanceRecords'
+        ));
     }
 }
