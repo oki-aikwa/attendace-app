@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AttendanceCorrectRequest extends Model
 {
@@ -24,17 +26,32 @@ class AttendanceCorrectRequest extends Model
         'new_date' => 'date',
     ];
 
-    public function AttendanceRecord()
+    /**
+     * 修正対象の勤怠記録を取得する
+     *
+     * @return BelongsTo
+     */
+    public function AttendanceRecord(): BelongsTo
     {
         return $this->belongsTo(AttendanceRecord::class, 'attendance_record_id');
     }
 
-    public function user()
+    /**
+     * 申請を行ったユーザーを取得する
+     *
+     * @return BelongsTo
+     */
+    public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
-    public function proposalBreaks()
+    /**
+     * 申請に含まれる修正休憩一覧を取得する
+     *
+     * @return HasMany
+     */
+    public function proposalBreaks(): HasMany
     {
         return $this->hasMany(ProposalBreak::class);
     }

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AttendanceRecord extends Model
 {
@@ -19,18 +21,34 @@ class AttendanceRecord extends Model
         'comment',
     ];
 
-    public function user()
+    /**
+     * 勤怠記録に紐づくユーザーを取得する
+     *
+     * @return BelongsTo
+     */
+    public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
-    public function breaks()
+    /**
+     * 勤怠記録に紐づく休憩一覧を取得する
+     *
+     * @return HasMany
+     */
+    public function breaks(): HasMany
     {
         return $this->hasMany(BreakTime::class);
     }
 
-    public function attendanceCorrectRequests()
+    /**
+     * 勤怠記録に紐づく勤怠修正申請一覧を取得する
+     *
+     * @return HasMany
+     */
+    public function attendanceCorrectRequests(): HasMany
     {
         return $this->hasMany(AttendanceCorrectRequest::class);
     }
 }
+

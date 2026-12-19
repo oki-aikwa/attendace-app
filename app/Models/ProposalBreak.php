@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ProposalBreak extends Model
 {
@@ -15,7 +16,12 @@ class ProposalBreak extends Model
         'break_out',
     ];
 
-    public function attendanceCorrectRequest()
+    /**
+     * 修正休憩に紐づく勤怠修正申請を取得する
+     *
+     * @return BelongsTo
+     */
+    public function attendanceCorrectRequest(): BelongsTo
     {
         return $this->belongsTo(AttendanceCorrectRequest::class);
     }
