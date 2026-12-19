@@ -6,6 +6,7 @@ use App\Http\Requests\AttendanceCorrectionRequest;
 use App\Models\AttendanceCorrectRequest;
 use App\Models\AttendanceRecord;
 use App\Models\BreakTime;
+use App\Models\ProposalBreak;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
@@ -14,7 +15,13 @@ use Illuminate\View\View;
 
 class CorrectionRequestController extends Controller
 {
-    // 修正申請処理（共通URL POST /attendance/{id}）
+    /**
+     * 修正申請処理を実行する（管理者の場合は直接更新へ分岐）
+     *
+     * @param AttendanceCorrectionRequest $request
+     * @param int $id
+     * @return RedirectResponse
+     */
     public function store(AttendanceCorrectionRequest $request, int $id): RedirectResponse
     {
         if ((int) Auth::user()->admin_status === 1) {
@@ -38,7 +45,7 @@ class CorrectionRequestController extends Controller
             $breakIns = $request->input('new_break_in', []);
             $breakOuts = $request->input('new_break_out', []);
 
-            foreach ($breakIns as $index => $breakIn) {
+            collect($breakIns)->each(function (?string $breakIn, int|string $index) use ($breakOuts, $correction): void {
                 $breakOut = $breakOuts[$index] ?? null;
                 if (!empty($breakIn) && !empty($breakOut)) {
                     $correction->proposalBreaks()->create([
@@ -46,13 +53,17 @@ class CorrectionRequestController extends Controller
                         'break_out' => $breakOut,
                     ]);
                 }
-            }
+            });
         });
 
         return redirect('/attendance/' . $attendance->id);
     }
 
-    // 申請一覧画面（共通URL GET /stamp_correction_request/list）
+    /**
+     * 修正申請一覧画面を表示する（管理者・一般ユーザーを権限で分岐）
+     *
+     * @return View
+     */
     public function list(): View
     {
         $user = Auth::user();
@@ -82,9 +93,12 @@ class CorrectionRequestController extends Controller
         return view('user.user-application-list', compact('formattedApplications', 'user'));
     }
 
-    // ▼ ここからマイルストーン8追加分（修正申請承認画面・承認処理） ▼
-
-    // 修正申請承認画面（GET /stamp_correction_request/approve/{id}）
+    /**
+     * 修正申請承認画面を表示する
+     *
+     * @param int $id
+     * @return View
+     */
     public function approveForm(int $id): View
     {
         $application = AttendanceCorrectRequest::with(['user', 'proposalBreaks'])->findOrFail($id);
@@ -93,7 +107,12 @@ class CorrectionRequestController extends Controller
         return view('admin.admin-application-detail', compact('application', 'user'));
     }
 
-    // 修正申請承認処理（POST /stamp_correction_request/approve/{id}）
+    /**
+     * 修正申請の承認処理を実行する
+     *
+     * @param int $id
+     * @return RedirectResponse
+     */
     public function approve(int $id): RedirectResponse
     {
         $application = AttendanceCorrectRequest::with('proposalBreaks')->findOrFail($id);
@@ -105,11 +124,9 @@ class CorrectionRequestController extends Controller
         DB::transaction(function () use ($application): void {
             $record = AttendanceRecord::findOrFail($application->attendance_record_id);
 
-            // 1. 元の休憩データを削除し、申請された休憩データ（proposalBreaks）で再登録
             BreakTime::where('attendance_record_id', $record->id)->delete();
 
-            $totalBreakSeconds = 0;
-            foreach ($application->proposalBreaks as $proposalBreak) {
+            $totalBreakSeconds = $application->proposalBreaks->sum(function (ProposalBreak $proposalBreak) use ($record): int {
                 $inStr = Carbon::parse($proposalBreak->break_in)->format('H:i:s');
                 $outStr = Carbon::parse($proposalBreak->break_out)->format('H:i:s');
 
@@ -121,16 +138,15 @@ class CorrectionRequestController extends Controller
 
                 $in = Carbon::parse($inStr);
                 $out = Carbon::parse($outStr);
-                $totalBreakSeconds += $in->diffInSeconds($out);
-            }
 
-            // 2. 申請された出退勤時間から合計休憩時間・合計勤務時間を再計算
+                return $in->diffInSeconds($out);
+            });
+
             $clockIn = Carbon::parse($application->new_clock_in);
             $clockOut = Carbon::parse($application->new_clock_out);
             $grossSeconds = $clockIn->diffInSeconds($clockOut);
             $workSeconds = max(0, $grossSeconds - $totalBreakSeconds);
 
-            // 3. 本番の勤怠レコードを更新
             $record->update([
                 'date' => $application->new_date->format('Y-m-d'),
                 'clock_in' => $clockIn->format('H:i:s'),
@@ -140,7 +156,6 @@ class CorrectionRequestController extends Controller
                 'comment' => $application->comment,
             ]);
 
-            // 4. 申請ステータスを「承認済み」に更新
             $application->update([
                 'approval_status' => '承認済み',
             ]);

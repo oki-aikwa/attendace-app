@@ -6,11 +6,21 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class RegisterRequest extends FormRequest
 {
+    /**
+     * リクエストの認可を判定する
+     *
+     * @return bool
+     */
     public function authorize(): bool
     {
         return true;
     }
 
+    /**
+     * バリデーションルールを定義する
+     *
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [
@@ -20,6 +30,11 @@ class RegisterRequest extends FormRequest
         ];
     }
 
+    /**
+     * バリデーションエラーメッセージを定義する
+     *
+     * @return array<string, string>
+     */
     public function messages(): array
     {
         return [

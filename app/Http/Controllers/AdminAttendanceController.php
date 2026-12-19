@@ -14,7 +14,12 @@ use Illuminate\View\View;
 
 class AdminAttendanceController extends Controller
 {
-    // 管理者日次勤怠一覧画面（GET /admin/attendance/list）
+    /**
+     * 管理者日次勤怠一覧画面を表示する
+     *
+     * @param Request $request
+     * @return View
+     */
     public function list(Request $request): View
     {
         $dateParam = $request->query('date', Carbon::today()->format('Y-m-d'));
@@ -24,7 +29,9 @@ class AdminAttendanceController extends Controller
         $nextDay = $date->copy()->addDay()->format('Y-m-d');
 
         $users = User::where('admin_status', 0)->get();
-        $attendanceRecords = AttendanceRecord::whereDate('date', $date->format('Y-m-d'))->get();
+        $attendanceRecords = AttendanceRecord::with('user')
+            ->whereDate('date', $date->format('Y-m-d'))
+            ->get();
 
         return view('admin.admin-attendance-list', compact(
             'date',
@@ -35,15 +42,19 @@ class AdminAttendanceController extends Controller
         ));
     }
 
-    // 管理者勤怠詳細画面（AttendanceController@detail から権限分岐で呼び出し）
+    /**
+     * 管理者勤怠詳細画面を表示する
+     *
+     * @param int $id
+     * @return View
+     */
     public function detail(int $id): View
     {
-        $record = AttendanceRecord::with('user')->findOrFail($id);
+        $record = AttendanceRecord::with(['user', 'breaks'])->findOrFail($id);
         $user = $record->user;
         $targetDate = Carbon::parse($record->date);
 
-        $breakTimes = BreakTime::where('attendance_record_id', $record->id)->get();
-        $breaks = $breakTimes->map(function (BreakTime $break): array {
+        $breaks = $record->breaks->map(function (BreakTime $break): array {
             return [
                 'break_in' => $break->break_in ? Carbon::parse($break->break_in)->format('H:i') : '',
                 'break_out' => $break->break_out ? Carbon::parse($break->break_out)->format('H:i') : '',
@@ -63,7 +74,13 @@ class AdminAttendanceController extends Controller
         return view('admin.admin-detail', compact('user', 'attendanceRecord'));
     }
 
-    // 管理者による勤怠・休憩の直接更新処理
+    /**
+     * 管理者による勤怠・休憩の直接更新を行う
+     *
+     * @param AttendanceCorrectionRequest $request
+     * @param int $id
+     * @return RedirectResponse
+     */
     public function update(AttendanceCorrectionRequest $request, int $id): RedirectResponse
     {
         $record = AttendanceRecord::findOrFail($id);
@@ -73,11 +90,14 @@ class AdminAttendanceController extends Controller
 
             $breakIns = $request->input('new_break_in', []);
             $breakOuts = $request->input('new_break_out', []);
-            $totalBreakSeconds = 0;
 
-            foreach ($breakIns as $index => $breakIn) {
-                $breakOut = $breakOuts[$index] ?? null;
-                if (!empty($breakIn) && !empty($breakOut)) {
+            $totalBreakSeconds = collect($breakIns)
+                ->map(function (?string $breakIn, int|string $index) use ($breakOuts, $record): int {
+                    $breakOut = $breakOuts[$index] ?? null;
+                    if (empty($breakIn) || empty($breakOut)) {
+                        return 0;
+                    }
+
                     BreakTime::create([
                         'attendance_record_id' => $record->id,
                         'break_in' => $breakIn,
@@ -86,9 +106,10 @@ class AdminAttendanceController extends Controller
 
                     $in = Carbon::createFromFormat('H:i', $breakIn);
                     $out = Carbon::createFromFormat('H:i', $breakOut);
-                    $totalBreakSeconds += $in->diffInSeconds($out);
-                }
-            }
+
+                    return $in->diffInSeconds($out);
+                })
+                ->sum();
 
             $clockIn = Carbon::createFromFormat('H:i', $request->new_clock_in);
             $clockOut = Carbon::createFromFormat('H:i', $request->new_clock_out);
@@ -107,9 +128,11 @@ class AdminAttendanceController extends Controller
         return redirect('/attendance/' . $record->id);
     }
 
-    // ▼ ここからマイルストーン8追加分（スタッフ一覧・スタッフ別月次勤怠） ▼
-
-    // スタッフ一覧画面（GET /admin/staff/list）
+    /**
+     * スタッフ一覧画面を表示する
+     *
+     * @return View
+     */
     public function staffList(): View
     {
         $users = User::where('admin_status', 0)->get();
@@ -117,7 +140,13 @@ class AdminAttendanceController extends Controller
         return view('admin.staff-list', compact('users'));
     }
 
-    // スタッフ別月次勤怠一覧画面（GET /admin/attendance/staff/{id}）
+    /**
+     * スタッフ別月次勤怠一覧画面を表示する
+     *
+     * @param Request $request
+     * @param int $id
+     * @return View
+     */
     public function staffAttendanceList(Request $request, int $id): View
     {
         $user = User::where('admin_status', 0)->findOrFail($id);

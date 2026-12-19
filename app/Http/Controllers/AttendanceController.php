@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AttendanceCorrectRequest;
 use App\Models\AttendanceRecord;
 use App\Models\BreakTime;
+use App\Models\ProposalBreak;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,11 @@ use Illuminate\View\View;
 
 class AttendanceController extends Controller
 {
-    // 打刻画面表示
+    /**
+     * 一般ユーザーの打刻画面を表示する
+     *
+     * @return View
+     */
     public function index(): View
     {
         $user = Auth::user();
@@ -37,7 +42,12 @@ class AttendanceController extends Controller
         return view('user.attendance-register', compact('user', 'formattedDate', 'formattedTime'));
     }
 
-    // 打刻処理
+    /**
+     * 出勤・休憩・退勤の打刻処理を実行する
+     *
+     * @param Request $request
+     * @return RedirectResponse
+     */
     public function store(Request $request): RedirectResponse
     {
         $user = Auth::user();
@@ -101,12 +111,12 @@ class AttendanceController extends Controller
                     ->whereNotNull('break_out')
                     ->get();
 
-                $totalBreakSeconds = 0;
-                foreach ($breaks as $break) {
+                $totalBreakSeconds = $breaks->sum(function (BreakTime $break): int {
                     $in = Carbon::parse($break->break_in);
                     $out = Carbon::parse($break->break_out);
-                    $totalBreakSeconds += $in->diffInSeconds($out);
-                }
+
+                    return $in->diffInSeconds($out);
+                });
 
                 $clockIn = Carbon::parse($record->clock_in);
                 $clockOut = Carbon::parse($nowTime);
@@ -126,7 +136,12 @@ class AttendanceController extends Controller
         return redirect('/attendance');
     }
 
-    // 月次勤怠一覧画面（一般ユーザー）
+    /**
+     * 一般ユーザーの月次勤怠一覧画面を表示する
+     *
+     * @param Request $request
+     * @return View
+     */
     public function list(Request $request): View
     {
         $dateParam = $request->query('date', Carbon::now()->format('Y-m'));
@@ -160,18 +175,22 @@ class AttendanceController extends Controller
         ));
     }
 
-    // 勤怠詳細画面（共通URL /attendance/{id} での管理者・一般ユーザー分岐）
+    /**
+     * 勤怠詳細画面を表示する（管理者・一般ユーザーを権限で分岐）
+     *
+     * @param int $id
+     * @return View
+     */
     public function detail(int $id): View
     {
         $user = Auth::user();
 
-        // 管理者の場合は管理者用詳細画面へ分岐
         if ((int) $user->admin_status === 1) {
             return app(AdminAttendanceController::class)->detail($id);
         }
 
-        // 一般ユーザーの場合
-        $attendance = AttendanceRecord::where('user_id', $user->id)
+        $attendance = AttendanceRecord::with('breaks')
+            ->where('user_id', $user->id)
             ->findOrFail($id);
 
         $application = AttendanceCorrectRequest::with('proposalBreaks')
@@ -181,7 +200,7 @@ class AttendanceController extends Controller
 
         if ($application) {
             $targetDate = Carbon::parse($application->new_date);
-            $breaks = $application->proposalBreaks->map(function ($break): array {
+            $breaks = $application->proposalBreaks->map(function (ProposalBreak $break): array {
                 return [
                     'break_in' => Carbon::parse($break->break_start)->format('H:i'),
                     'break_out' => Carbon::parse($break->break_end)->format('H:i'),
@@ -200,8 +219,7 @@ class AttendanceController extends Controller
             ];
         } else {
             $targetDate = Carbon::parse($attendance->date);
-            $breakTimes = BreakTime::where('attendance_record_id', $attendance->id)->get();
-            $breaks = $breakTimes->map(function (BreakTime $break): array {
+            $breaks = $attendance->breaks->map(function (BreakTime $break): array {
                 return [
                     'break_in' => $break->break_in ? Carbon::parse($break->break_in)->format('H:i') : '',
                     'break_out' => $break->break_out ? Carbon::parse($break->break_out)->format('H:i') : '',

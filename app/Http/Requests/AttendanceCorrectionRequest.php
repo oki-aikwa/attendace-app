@@ -7,11 +7,21 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class AttendanceCorrectionRequest extends FormRequest
 {
+    /**
+     * リクエストの認可を判定する
+     *
+     * @return bool
+     */
     public function authorize(): bool
     {
         return true;
     }
 
+    /**
+     * バリデーション前にリクエストデータを整形する
+     *
+     * @return void
+     */
     protected function prepareForValidation(): void
     {
         $breakIns = $this->input('new_break_in', []);
@@ -32,6 +42,11 @@ class AttendanceCorrectionRequest extends FormRequest
         ]);
     }
 
+    /**
+     * バリデーションルールを定義する
+     *
+     * @return array<string, mixed>
+     */
     public function rules(): array
     {
         return [
@@ -46,6 +61,11 @@ class AttendanceCorrectionRequest extends FormRequest
         ];
     }
 
+    /**
+     * バリデーションエラーメッセージを定義する
+     *
+     * @return array<string, string>
+     */
     public function messages(): array
     {
         return [
@@ -59,6 +79,12 @@ class AttendanceCorrectionRequest extends FormRequest
         ];
     }
 
+    /**
+     * 追加の相関バリデーションを実行する
+     *
+     * @param \Illuminate\Validation\Validator $validator
+     * @return void
+     */
     public function withValidator($validator): void
     {
         $validator->after(function ($validator): void {
@@ -69,25 +95,21 @@ class AttendanceCorrectionRequest extends FormRequest
             $clockIn = Carbon::createFromFormat('H:i', $this->input('new_clock_in'));
             $clockOut = Carbon::createFromFormat('H:i', $this->input('new_clock_out'));
 
-            // 1. 出勤時間 >= 退勤時間 の場合
             if ($clockIn->gte($clockOut)) {
                 $validator->errors()->add('new_clock_in', '出勤時間もしくは退勤時間が不適切な値です');
                 return;
             }
 
-            // 2. 休憩時間の前後・範囲チェック
             $breakIns = $this->input('new_break_in', []);
             $breakOuts = $this->input('new_break_out', []);
 
             foreach ($breakIns as $index => $inStr) {
                 $outStr = $breakOuts[$index] ?? null;
 
-                // 両方空欄の枠（予備の追加枠など）はスキップ
                 if (empty($inStr) && empty($outStr)) {
                     continue;
                 }
 
-                // 片方だけ入力されている場合
                 if (empty($inStr) || empty($outStr)) {
                     $validator->errors()->add("new_break_in.$index", '休憩時間が不適切な値です');
                     continue;
@@ -96,12 +118,10 @@ class AttendanceCorrectionRequest extends FormRequest
                 $breakIn = Carbon::createFromFormat('H:i', $inStr);
                 $breakOut = Carbon::createFromFormat('H:i', $outStr);
 
-                // 休憩開始が出勤前、または退勤後の場合
                 if ($breakIn->lt($clockIn) || $breakIn->gt($clockOut)) {
                     $validator->errors()->add("new_break_in.$index", '休憩時間が不適切な値です');
                 }
 
-                // 休憩終了が退勤後、または休憩開始より前（同時刻含む）の場合
                 if ($breakOut->gt($clockOut) || $breakOut->lte($breakIn)) {
                     $validator->errors()->add("new_break_out.$index", '休憩時間もしくは退勤時間が不適切な値です');
                 }
