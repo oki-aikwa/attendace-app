@@ -16,7 +16,7 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $fillable = [
         'name',
         'email',
-        'email_verfied_at',
+        'email_verified_at',
         'password',
         'admin_status',
         'attendace_status',
