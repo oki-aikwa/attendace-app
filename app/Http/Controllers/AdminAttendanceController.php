@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AdminAttendanceController extends Controller
 {
@@ -181,5 +182,53 @@ class AdminAttendanceController extends Controller
             'nextMonth',
             'formattedAttendanceRecords'
         ));
+    }
+
+    /**
+     * スタッフ別月次勤怠データをCSV形式でダウンロード出力する
+     *
+     * @param Request $request
+     * @return StreamedResponse
+     */
+    public function exportCsv(Request $request): StreamedResponse
+    {
+        $userId = $request->input('user_id');
+        $yearMonth = $request->input('year_month', Carbon::now()->format('Y-m'));
+
+        $user = User::where('admin_status', 0)->findOrFail($userId);
+        $date = Carbon::parse($yearMonth . '-01');
+
+        $records = AttendanceRecord::where('user_id', $user->id)
+            ->whereYear('date', $date->year)
+            ->whereMonth('date', $date->month)
+            ->orderBy('date', 'asc')
+            ->get();
+
+        $fileName = sprintf('勤怠一覧_%s_%s.csv', $user->name, $date->format('Y年m月'));
+
+        return response()->streamDownload(function () use ($records): void {
+            $handle = fopen('php://output', 'w');
+
+            // Excel等での文字化け防止用UTF-8 BOMを出力
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            // ヘッダ行
+            fputcsv($handle, ['日付', '出勤', '退勤', '休憩', '合計']);
+
+            // データ行
+            foreach ($records as $record) {
+                fputcsv($handle, [
+                    Carbon::parse($record->date)->isoFormat('MM/DD(ddd)'),
+                    $record->clock_in ? Carbon::parse($record->clock_in)->format('H:i') : '',
+                    $record->clock_out ? Carbon::parse($record->clock_out)->format('H:i') : '',
+                    $record->total_break_time ? Carbon::parse($record->total_break_time)->format('G:i') : '',
+                    $record->total_time ? Carbon::parse($record->total_time)->format('G:i') : '',
+                ]);
+            }
+
+            fclose($handle);
+        }, $fileName, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
     }
 }
